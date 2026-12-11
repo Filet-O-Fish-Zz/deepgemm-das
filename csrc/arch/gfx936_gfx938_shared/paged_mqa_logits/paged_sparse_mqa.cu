@@ -15,7 +15,7 @@ struct SparseMqaFp16 : SparseMqaBf16 {
     __device__ static Fragment convert(SparseMqaUint4 lo, SparseMqaUint4, int step, unsigned sf, int) {
         static_assert(FP4, "FP16 normal conversion applies to MXFP4 only");
         const int group = (threadIdx.x & 63) >> 4;
-        return PagedFp4Fp16::convert(lo, step, (sf >> (8 * group)) & 255, 127);
+        return PagedFp4Fp16::convert(lo, step, (sf >> (8 * group)) & 255);
     }
 
     __device__ static SparseMqaFloat4 mma(Fragment k, Fragment q, SparseMqaFloat4 c) {

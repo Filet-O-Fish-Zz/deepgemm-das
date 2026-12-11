@@ -111,6 +111,7 @@ struct PagedMqaFp4Args {
     bool direct;
     int rows = 0;
     const int64_t* request_plan = nullptr;
+    const int* indices = nullptr;
 };
 
 // Header, request starts, query-span descriptors, work prefix and CTA boundaries.

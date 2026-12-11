@@ -386,15 +386,24 @@ static torch::Tensor paged_mqa_fp4(
     }
     TORCH_CHECK(kv.size(0) > 0, "nonempty output requires KV pages");
     const uint64_t tasks = uint64_t(rows) * ((width + 255) / 256);
-    // gfx938 keeps accumulators for all 16-head tiles in the direct kernel.
-    const uint64_t head_tiles = device.gfx938 ? heads / 16 : 1;
+    // Estimate direct-grid work in 16-head tiles. On gfx936 the measured cost
+    // of a grouped query saturates at a weight of two tiles.
+    uint64_t head_tiles = 1;
+    if (device.gfx938) {
+        head_tiles = heads / 16;
+    } else if ((indices || has_plan) && heads > 16) {
+        head_tiles = 2;
+    }
     const bool direct = tasks * head_tiles <= uint64_t(device.compute_units) * 16;
-    const auto plan = has_plan ? *meta : (indices || !direct ? make_paged_mqa_fp4_plan(lengths, ctas, indices) : torch::Tensor());
+    // A single wave can schedule an extent vector of up to 64 independent rows.
+    const bool needs_plan = !direct && (indices.has_value() || rows > 64);
+    const auto plan = has_plan ? *meta : (needs_plan ? make_paged_mqa_fp4_plan(lengths, ctas, indices) : torch::Tensor());
     PagedMqaFp4Args args{
         reinterpret_cast<const uint8_t*>(q.data_ptr()), kv.data_ptr<uint8_t>(), sf.data_ptr<int>(),
         lengths.data_ptr<int>(), table.data_ptr<int>(), weights.data_ptr<float>(), out.data_ptr<float>(),
         kv.stride(0), weights.stride(0), table.stride(0), out.stride(0), int(heads), int(width),
-        block == 64 ? 6 : 3, ctas, direct, int(rows), plan.defined() ? plan.data_ptr<int64_t>() : nullptr};
+        block == 64 ? 6 : 3, ctas, direct, int(rows), plan.defined() ? plan.data_ptr<int64_t>() : nullptr,
+        indices ? indices->data_ptr<int>() : nullptr};
     const auto stream = at::hip::getCurrentHIPStream();
     if (device.gfx938) {
 #if defined(DEEPGEMM_ENABLE_GFX938)
